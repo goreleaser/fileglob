@@ -453,7 +453,9 @@ func TestGlob(t *testing.T) { //nolint:funlen,maintidx
 		is := is.New(t)
 		matches, err := Glob("[*", WithFs(testFs(t, nil, nil)))
 		is.True(err != nil) // expected an error
-		is.Equal(err.Error(), "compile glob pattern: unexpected end of input")
+		var syntaxErr *glob.SyntaxError
+		is.True(errors.As(err, &syntaxErr))
+		is.Equal(syntaxErr.Offset, 2)
 		is.Equal(nil, matches)
 	})
 

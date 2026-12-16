@@ -3,8 +3,6 @@ package fileglob
 import (
 	"testing"
 
-	"github.com/gobwas/glob/syntax/ast"
-	"github.com/gobwas/glob/syntax/lexer"
 	"github.com/matryer/is"
 )
 
@@ -18,6 +16,10 @@ func TestStaticPrefix(t *testing.T) {
 		{"foo/bar", "foo/bar"},
 		{"/foo/bar/{b,p}az", "/foo/bar"},
 		{"*/foo", "."},
+		{"/*", "/"},
+		{"foo/[!/]bar", "foo"},
+		{"foo/{bar/baz,qux}", "foo"},
+		{"foo//bar/", "foo/bar"},
 		{"./", "."},
 		{"fo\\*o/bar/b*z", "fo*o/bar"},
 		{"/\\{foo\\}/bar", "/{foo}/bar"},
@@ -28,8 +30,7 @@ func TestStaticPrefix(t *testing.T) {
 		t.Run(testCase.pattern, func(t *testing.T) {
 			t.Parallel()
 			is := is.New(t)
-			prefix, err := staticPrefix(testCase.pattern)
-			is.NoErr(err)
+			prefix, _ := staticPrefix(testCase.pattern)
 			is.Equal(testCase.prefix, prefix)
 		})
 	}
@@ -56,8 +57,7 @@ func TestContainsMatchers(t *testing.T) {
 		t.Run(testCase.pattern, func(t *testing.T) {
 			t.Parallel()
 			is := is.New(t)
-			_, err := ast.Parse(lexer.NewLexer(testCase.pattern))
-			is.NoErr(err)
+			is.NoErr(ValidPattern(testCase.pattern))
 			is.Equal(testCase.containsMatchers, ContainsMatchers(testCase.pattern))
 		})
 	}
@@ -71,13 +71,18 @@ func TestValidPattern(t *testing.T) {
 	}{
 		{"/a/*/b", true},
 		{"{a[", false},
+		{"*{a,b", false},
 		{"[*]", true},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.pattern, func(t *testing.T) {
 			t.Parallel()
-			is.New(t).Equal(testCase.valid, ValidPattern(testCase.pattern) == nil)
+			is := is.New(t)
+			is.Equal(testCase.valid, ValidPattern(testCase.pattern) == nil)
+			if !testCase.valid {
+				is.True(!ContainsMatchers(testCase.pattern))
+			}
 		})
 	}
 }

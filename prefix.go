@@ -1,96 +1,63 @@
 package fileglob
 
 import (
-	"fmt"
 	"strings"
 
-	"github.com/gobwas/glob/syntax/ast"
-	"github.com/gobwas/glob/syntax/lexer"
+	"github.com/gobwas/glob"
+	"github.com/gobwas/glob/syntax"
 )
 
-// ValidPattern determines whether a pattern is valid. It returns the parser
-// error if the pattern is invalid and nil otherwise.
+// ValidPattern returns an error if the pattern is invalid.
 func ValidPattern(pattern string) error {
-	_, err := ast.Parse(lexer.NewLexer(pattern))
+	_, err := glob.Compile(pattern, separatorRune)
 	return err //nolint:wrapcheck
 }
 
 // ContainsMatchers determines whether the pattern contains any type of glob
 // matcher. It will also return false if the pattern is an invalid expression.
 func ContainsMatchers(pattern string) bool {
-	rootNode, err := ast.Parse(lexer.NewLexer(pattern))
-	if err != nil {
+	if ValidPattern(pattern) != nil {
 		return false
 	}
 
-	_, isStatic := staticText(rootNode)
-	return !isStatic
+	_, hasMatchers := literalPrefix(pattern)
+	return hasMatchers
 }
 
-// staticText returns the static string matcher represented by the AST unless
-// it contains dynamic matchers (wildcards, etc.). In this case the ok return
-// value is false.
-func staticText(node *ast.Node) (text string, ok bool) {
-	//nolint:exhaustive
-	switch node.Kind {
-	case ast.KindPattern:
-		var sb strings.Builder
-
-		for _, child := range node.Children {
-			childText, ok := staticText(child)
-			if !ok {
-				return "", false
-			}
-
-			sb.WriteString(childText)
+// literalPrefix reads the unescaped text before the first matcher in a
+// validated pattern and reports whether a matcher follows.
+func literalPrefix(pattern string) (string, bool) {
+	lexer := syntax.NewLexer(pattern)
+	var text strings.Builder
+	for {
+		token := lexer.Next()
+		switch token.Type {
+		case syntax.Text:
+			text.WriteString(token.Data)
+		case syntax.EOF:
+			return text.String(), false
+		default:
+			return text.String(), true
 		}
-
-		return sb.String(), true
-	case ast.KindText:
-		t, ok := node.Value.(ast.Text)
-		if !ok {
-			return "", false
-		}
-		return t.Text, true
-	case ast.KindNothing:
-		return "", true
-	default:
-		return "", false
 	}
 }
 
-// staticPrefix returns the file path inside the pattern up
-// to the first path element that contains a wildcard.
-func staticPrefix(pattern string) (string, error) {
-	parts := strings.Split(pattern, separatorString)
-
-	//nolint:prealloc
-	var prefixPath []string
-	for _, part := range parts {
-		if part == "" {
-			continue
-		}
-
-		rootNode, err := ast.Parse(lexer.NewLexer(part))
-		if err != nil {
-			return "", fmt.Errorf("parse glob pattern: %w", err)
-		}
-
-		staticPart, ok := staticText(rootNode)
-		if !ok {
-			break
-		}
-
-		prefixPath = append(prefixPath, staticPart)
-	}
-	prefix := strings.Join(prefixPath, separatorString)
-	if len(pattern) > 0 && rune(pattern[0]) == separatorRune && !strings.HasPrefix(prefix, separatorString) {
-		prefix = separatorString + prefix
+// staticPrefix returns the complete path elements before the first matcher
+// in a validated pattern and reports whether a matcher follows.
+func staticPrefix(pattern string) (string, bool) {
+	prefix, hasMatchers := literalPrefix(pattern)
+	if hasMatchers {
+		lastSeparator := strings.LastIndex(prefix, separatorString)
+		prefix = prefix[:lastSeparator+1]
 	}
 
+	parts := strings.FieldsFunc(prefix, func(r rune) bool { return r == separatorRune })
+	prefix = strings.Join(parts, separatorString)
+	if strings.HasPrefix(pattern, separatorString) {
+		return separatorString + prefix, hasMatchers
+	}
 	if prefix == "" {
-		prefix = "."
+		return ".", hasMatchers
 	}
-
-	return prefix, nil
+	return prefix, hasMatchers
 }

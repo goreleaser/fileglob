@@ -127,10 +127,7 @@ func Glob(pattern string, opts ...OptFunc) ([]string, error) { //nolint:funlen,c
 		return matches, fmt.Errorf("compile glob pattern: %w", err)
 	}
 
-	prefix, err := staticPrefix(pattern)
-	if err != nil {
-		return nil, fmt.Errorf("cannot determine static prefix: %w", err)
-	}
+	prefix, hasMatchers := staticPrefix(pattern)
 
 	// Check if the file is valid symlink without following it
 	// It works only for valid absolut or relative file paths, in other words, will fail for WithFs() option
@@ -142,7 +139,7 @@ func Glob(pattern string, opts ...OptFunc) ([]string, error) { //nolint:funlen,c
 
 	prefixInfo, err := fs.Stat(options.fs, prefix)
 	if errors.Is(err, fs.ErrNotExist) {
-		if !ContainsMatchers(pattern) {
+		if !hasMatchers {
 			// glob contains no dynamic matchers so prefix is the file name that
 			// the glob references directly. When the glob explicitly references
 			// a single non-existing file, return an error for the user to check.
@@ -170,7 +167,7 @@ func Glob(pattern string, opts ...OptFunc) ([]string, error) { //nolint:funlen,c
 			return err
 		}
 
-		// The glob ast from github.com/gobwas/glob only works properly with linux paths
+		// Match paths with the same separator used to compile the pattern.
 		path = toNixPath(path)
 		if !matcher.Match(path) {
 			return nil
